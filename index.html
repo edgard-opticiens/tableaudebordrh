@@ -1,0 +1,189 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Tableau de bord RH — Groupe Edgard</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Playfair+Display:wght@500;700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --ink:#1b1b1b;
+    --paper:#f7f5f1;
+    --card:#ffffff;
+    --gold:#B0894C;
+    --green:#3F6B4F;
+    --amber:#C08A2E;
+    --line:#e4e0d8;
+    --muted:#8a8478;
+  }
+  *{box-sizing:border-box;}
+  body{
+    margin:0;
+    background:var(--paper);
+    color:var(--ink);
+    font-family:'Inter',sans-serif;
+    min-height:100vh;
+  }
+  header{
+    padding:36px 32px 24px;
+    border-bottom:1px solid var(--line);
+    display:flex;
+    align-items:baseline;
+    justify-content:space-between;
+    flex-wrap:wrap;
+    gap:12px;
+  }
+  h1{
+    font-family:'Playfair Display',serif;
+    font-weight:700;
+    font-size:28px;
+    margin:0;
+    letter-spacing:.2px;
+  }
+  h1 span{color:var(--gold);}
+  .meta{font-size:13px;color:var(--muted);}
+  main{padding:28px 32px 60px;max-width:1200px;margin:0 auto;}
+
+  /* PIN gate */
+  #pinGate{
+    max-width:340px;margin:80px auto;text-align:center;
+    background:var(--card);border:1px solid var(--line);border-radius:10px;padding:36px 28px;
+  }
+  #pinGate h2{font-family:'Playfair Display',serif;font-size:20px;margin:0 0 18px;}
+  #pinGate input{
+    width:100%;padding:12px;font-size:20px;letter-spacing:6px;text-align:center;
+    border:1px solid var(--line);border-radius:6px;margin-bottom:14px;font-family:'Inter';
+  }
+  #pinGate button{
+    width:100%;padding:12px;background:var(--ink);color:#fff;border:none;border-radius:6px;
+    font-size:14px;font-weight:600;cursor:pointer;
+  }
+  #pinError{color:#b3402a;font-size:13px;min-height:18px;margin-top:8px;}
+
+  .grid{
+    display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:18px;
+  }
+  .store-card{
+    background:var(--card);border:1px solid var(--line);border-radius:10px;padding:20px 22px;
+  }
+  .store-card h3{
+    font-family:'Playfair Display',serif;font-size:18px;margin:0 0 14px;
+    display:flex;justify-content:space-between;align-items:center;
+  }
+  .row{
+    display:flex;justify-content:space-between;align-items:center;
+    padding:8px 0;border-top:1px solid var(--line);font-size:13.5px;
+  }
+  .row:first-of-type{border-top:none;}
+  .label{color:var(--muted);}
+  .badge{
+    display:inline-flex;align-items:center;gap:6px;font-weight:600;font-size:13px;
+  }
+  .dot{width:8px;height:8px;border-radius:50%;display:inline-block;}
+  .dot.ok{background:var(--green);}
+  .dot.warn{background:var(--amber);}
+  .dot.bad{background:#b3402a;}
+  #status{text-align:center;color:var(--muted);font-size:13px;padding:40px;}
+</style>
+</head>
+<body>
+
+<div id="pinGate">
+  <h2>Accès RH</h2>
+  <input type="password" id="pinInput" inputmode="numeric" maxlength="6" placeholder="Code PIN">
+  <button onclick="checkPin()">Entrer</button>
+  <div id="pinError"></div>
+</div>
+
+<div id="dashboard" style="display:none;">
+  <header>
+    <h1>Tableau de bord <span>RH</span></h1>
+    <div class="meta">Vue par magasin — CP · Congés · Variables de paie</div>
+  </header>
+  <main>
+    <div id="status">Chargement…</div>
+    <div class="grid" id="grid"></div>
+  </main>
+</div>
+
+<script>
+// ⚠️ À COMPLÉTER : PIN RH + URL du webhook n8n une fois le workflow d'agrégation activé
+const RH_PIN = "2612";
+const WEBHOOK_URL = "https://edgard-opticiens.app.n8n.cloud/webhook/dashboard-rh-groupe"; // TODO vérifier
+
+function checkPin(){
+  const val = document.getElementById('pinInput').value.trim();
+  if(val === RH_PIN){
+    document.getElementById('pinGate').style.display='none';
+    document.getElementById('dashboard').style.display='block';
+    loadData();
+  } else {
+    document.getElementById('pinError').textContent = "Code incorrect.";
+  }
+}
+document.getElementById('pinInput').addEventListener('keydown', e=>{
+  if(e.key==='Enter') checkPin();
+});
+
+function statusDot(ratio){
+  // ratio = part "en attente/manquant" sur le total
+  if(ratio === 0) return 'ok';
+  if(ratio < 0.34) return 'warn';
+  return 'bad';
+}
+
+async function loadData(){
+  const statusEl = document.getElementById('status');
+  const grid = document.getElementById('grid');
+  try{
+    const res = await fetch(WEBHOOK_URL);
+    if(!res.ok) throw new Error('HTTP '+res.status);
+    const data = await res.json();
+
+    if(!Array.isArray(data) || data.length === 0){
+      statusEl.textContent = "Aucune donnée reçue pour l'instant.";
+      return;
+    }
+
+    statusEl.style.display='none';
+
+    data
+      .sort((a,b)=> (a.magasin||'').localeCompare(b.magasin||''))
+      .forEach(store=>{
+        const cpTotal = store.cp.en_attente + store.cp.valide;
+        const congesTotal = store.conges.en_attente + store.conges.valide;
+        const vpTotal = store.variables_paie.manquant + store.variables_paie.complet;
+
+        const cpRatio = cpTotal ? store.cp.en_attente / cpTotal : 0;
+        const congesRatio = congesTotal ? store.conges.en_attente / congesTotal : 0;
+        const vpRatio = vpTotal ? store.variables_paie.manquant / vpTotal : 0;
+
+        const card = document.createElement('div');
+        card.className='store-card';
+        card.innerHTML = `
+          <h3>${store.magasin}</h3>
+          <div class="row">
+            <span class="label">CP en attente</span>
+            <span class="badge"><span class="dot ${statusDot(cpRatio)}"></span>${store.cp.en_attente}</span>
+          </div>
+          <div class="row">
+            <span class="label">Congés en attente</span>
+            <span class="badge"><span class="dot ${statusDot(congesRatio)}"></span>${store.conges.en_attente}</span>
+          </div>
+          <div class="row">
+            <span class="label">Variables paie manquantes</span>
+            <span class="badge"><span class="dot ${statusDot(vpRatio)}"></span>${store.variables_paie.manquant}</span>
+          </div>
+        `;
+        grid.appendChild(card);
+      });
+
+  } catch(err){
+    statusEl.textContent = "Erreur de chargement : " + err.message;
+  }
+}
+</script>
+
+</body>
+</html>
